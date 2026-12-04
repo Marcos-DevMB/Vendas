@@ -1,5 +1,5 @@
 // Service worker: guarda o app para abrir offline. Mude VERSION a cada atualização do código.
-const VERSION = 'v5';
+const VERSION = 'v6';
 const CACHE = 'indicadores-' + VERSION;
 const SHELL = ['./', 'index.html', 'styles.css', 'js/store.js', 'js/charts.js', 'js/demo.js', 'js/app.js',
   'manifest.webmanifest', 'assets/coplast.png', 'assets/riolimpo.jpg', 'icons/icon-192.png', 'icons/icon-512.png'];
