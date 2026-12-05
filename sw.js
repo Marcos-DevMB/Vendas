@@ -1,7 +1,7 @@
 // Service worker: guarda o app para abrir offline. Mude VERSION a cada atualização do código.
-const VERSION = 'v6';
+const VERSION = 'v7';
 const CACHE = 'indicadores-' + VERSION;
-const SHELL = ['./', 'index.html', 'styles.css', 'js/store.js', 'js/charts.js', 'js/demo.js', 'js/app.js',
+const SHELL = ['./', 'index.html', 'styles.css', 'js/config.js', 'js/store.js', 'js/nuvem.js', 'js/charts.js', 'js/demo.js', 'js/app.js',
   'manifest.webmanifest', 'assets/coplast.png', 'assets/riolimpo.jpg', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => {

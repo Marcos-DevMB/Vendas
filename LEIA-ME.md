@@ -14,6 +14,9 @@ PWA estático: funciona como **site** e vira **APK** pelo PWABuilder. Sem servid
 2. Package for stores → **Android** → gere o pacote (o APK/AAB vem num .zip). Para instalar direto no celular use o APK; guarde o arquivo de assinatura (signing key) que o PWABuilder entrega.
 3. Se atualizar o código, mude `VERSION` em `sw.js` (ex.: `v2`) para os aparelhos pegarem a versão nova.
 
+## 2b) Base online e login (para compartilhar o link)
+Preencha `js/config.js` (endereço e chave pública da base online). Passo a passo completo no arquivo `LEIA-ME-NUVEM.md` (vem junto com o conector).
+
 ## 3) Uso
 - **Empresas**: botões no topo. Em *Ajustes* troque nome, cor do tema, logo, estado sede e regras de categoria; dá para adicionar mais empresas.
 - **Importar**: Ajustes → Importar planilha (modelo do relatório 2922: .xls/.xlsx/.csv). O cabeçalho é achado sozinho. Modo recomendado: *Substituir o período da planilha* (reimportar o mesmo período não duplica).
