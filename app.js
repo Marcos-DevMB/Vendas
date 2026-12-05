@@ -24,6 +24,12 @@ const norm = s => String(s == null ? '' : s).normalize('NFD').replace(/[̀-ͯ]/g
 const title = s => String(s).toLowerCase().replace(/(^|\s)\S/g, c => c.toUpperCase());
 const emp = () => S.cfg.empresas.find(e => e.id === S.cfg.ativa);
 const rowsOf = () => S.rows[S.cfg.ativa] || [];
+const cloud = () => Nuvem.on();
+const conn = () => { const c = S.cfg.conector || {}, k = window.CONFIG || {}; return {url: c.url || k.conectorLocal || '', min: Math.max(5, +c.min || +k.atualizarMin || 30)}; };
+const pad2 = n => String(n).padStart(2, '0');
+const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; };
+const fmtDT = v => v ? new Date(v).toLocaleString('pt-BR', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'}) : '';
+const fresh = e => cloud() ? e.nuvemHb : e.sync;
 function toast(msg, ms = 3200) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, ms); }
 
 /* ---------- tema por empresa ---------- */
@@ -147,7 +153,7 @@ function ensurePeriod() {
 
 /* ---------- telas ---------- */
 const kpi = (l, v, u) => `<div class="kpi"><small>${l}</small><b>${v}</b><span>${u}</span></div>`;
-const emptyView = () => `<div class="card empty"><h2>Nenhum dado ainda</h2><p class="muted">Importe a planilha de faturamento (relatório 2922) em <b>Ajustes → Importar planilha</b>, ou veja o app com dados de exemplo.</p>
+const emptyView = () => cloud() ? `<div class="card empty"><h2>Nenhum dado ainda</h2><p class="muted">Os dados chegam da base online assim que o conector enviar do Sankhya.</p><div class="row" style="justify-content:center"><button class="btn" data-act="syncnow">Atualizar agora</button></div></div>` : `<div class="card empty"><h2>Nenhum dado ainda</h2><p class="muted">Importe a planilha de faturamento (relatório 2922) em <b>Ajustes → Importar planilha</b>, ou veja o app com dados de exemplo.</p>
   <div class="row" style="justify-content:center"><button class="btn" data-act="view" data-v="cfg">Importar planilha</button><button class="btn sec" data-act="demo">Carregar dados de exemplo</button></div></div>`;
 
 function selects(withMonth) {
@@ -237,18 +243,37 @@ function renderTable() {
     <tbody>${list.map(o => `<tr>${cols.map(c => `<td class="${c[2] ? 'n' : ''}">${cell(o, c[0])}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${cols.length}" class="muted">Nada encontrado.</td></tr>`}</tbody>
     <tfoot><tr><td colspan="${cols.length - 2 + (cols.some(c => c[0] === 'val') ? 0 : 1)}">Total — ${list.length} linhas (${n} itens)</td><td class="n">${nf2.format(tot)}</td><td class="n">100%</td></tr></tfoot></table></div>`;
 }
+function hojeCards() {
+  const e = emp(), all = rowsOf(), td = todayISO(), ym = td.slice(0, 7);
+  const sum = list => { const t = list.reduce((a, r) => a + r.val, 0), i = list.filter(r => r.t === 'I').reduce((a, r) => a + r.val, 0); return {t, i, s: t - i, n: list.length}; };
+  const day = sum(all.filter(r => r.d === td)), mon = sum(all.filter(r => r.d.slice(0, 7) === ym && r.d <= td));
+  const last = all.reduce((a, r) => r.d <= td && r.d > a ? r.d : a, '');
+  const sub = x => `Indústria ${brl(x.i)} · Serviços ${brl(x.s)}`;
+  const f = fresh(e);
+  return `<div class="grid g-hoje">
+    <div class="card kp"><small>Faturado hoje · ${dBR(td)}</small><b>${brl(day.t)}</b><span>${day.n ? sub(day) + ` · ${nf0.format(day.n)} ${day.n === 1 ? 'item' : 'itens'}` : 'Nada lançado hoje até agora' + (last ? ` (último dia com lançamento: ${dBR(last)})` : '')}</span></div>
+    <div class="card kp"><small>Acumulado do mês · ${MESES_L[+ym.slice(5) - 1]}/${ym.slice(0, 4)}</small><b>${brl(mon.t)}</b><span>${sub(mon)}</span></div>
+  </div>${f ? `<div class="muted" style="margin:-4px 0 10px;text-align:right">Base verificada em ${fmtDT(f)}</div>` : ''}`;
+}
 function viewTab() {
   const rows = rowsOf(); if (!rows.length) return emptyView();
   const t = S.tab;
   if (!t.from) { const mx = rows.reduce((a, r) => r.d > a ? r.d : a, ''); t.to = mx; t.from = mx.slice(0, 8) + '01'; }
   const seg = (k, opts) => `<div class="seg">${opts.map(([v, l]) => `<button data-act="seg" data-k="${k}" data-v="${v}" aria-pressed="${t[k] === v}">${l}</button>`).join('')}</div>`;
-  return `<div class="fl">
+  const MD = {cli: 'Por cliente', cliprod: 'Cliente + produto', prod: 'Por produto'}, TP = {todos: 'Todos', ind: 'Indústria', srv: 'Serviços'};
+  const fmtD = d => d.split('-').reverse().join('/');
+  const resumo = `${t.hoje ? 'Hoje' : fmtD(t.from) + ' a ' + fmtD(t.to)} · ${MD[t.mode]} · ${TP[t.tipo]}${t.q ? ' · “' + esc(t.q) + '”' : ''}`;
+  return (t.hoje ? hojeCards() : '') + `<div class="fl">
+    <button class="btn hoje ${t.hoje ? '' : 'sec'}" data-act="preset" data-p="hoje">Hoje</button>
+    <button class="btn sec" data-act="fopen" aria-expanded="${!!t.fopen}">⚙ Filtros ${t.fopen ? '▴' : '▾'}</button>
+    ${t.fopen ? '' : `<span class="muted">${resumo}</span>`}
+    <button class="btn" data-act="export" style="margin-left:auto">⬇ Exportar Excel</button></div>
+  ${t.fopen ? `<div class="card fpanel"><div class="fl">
     <label>De <input type="date" data-chg="from" value="${t.from}"></label><label>Até <input type="date" data-chg="to" value="${t.to}"></label>
     <div class="seg"><button data-act="preset" data-p="mes">Mês</button><button data-act="preset" data-p="ano">Ano</button><button data-act="preset" data-p="tudo">Tudo</button></div>
     <label>Buscar <input type="search" data-chg="q" placeholder="cliente ou produto" value="${esc(t.q)}"></label></div>
-  <div class="fl">${seg('mode', [['cli', 'Por cliente'], ['cliprod', 'Cliente + produto'], ['prod', 'Por produto']])}
-    ${seg('tipo', [['todos', 'Todos'], ['ind', 'Indústria'], ['srv', 'Serviços']])}
-    <button class="btn" data-act="export" style="margin-left:auto">⬇ Exportar Excel</button></div>
+  <div class="fl" style="margin:0">${seg('mode', [['cli', 'Por cliente'], ['cliprod', 'Cliente + produto'], ['prod', 'Por produto']])}
+    ${seg('tipo', [['todos', 'Todos'], ['ind', 'Indústria'], ['srv', 'Serviços']])}</div></div>` : ''}
   <div id="tblwrap"></div>`;
 }
 async function exportTable() {
@@ -273,26 +298,34 @@ async function exportTable() {
 
 /* ----- ajustes ----- */
 function viewCfg() {
-  const e = emp(), E = S.cfg.empresas;
-  return `<div class="card sect"><h2>Empresa: aparência</h2>
+  const e = emp(), E = S.cfg.empresas, cl = cloud(), c = conn();
+  const aparencia = `<div class="card sect"><h2>Empresa: aparência</h2>
+    ${cl ? '<p class="muted" style="margin-top:0">Nome, cores e logo valem só neste aparelho.</p>' : ''}
     <div class="form">
       <label>Nome<input type="text" data-cf="nome" value="${esc(e.nome)}"></label>
       <label>Subtítulo<input type="text" data-cf="sub" value="${esc(e.sub)}"></label>
       <label>Cor do tema<input type="color" data-cf="cor" value="${e.cor}"></label>
       <label>Estado sede (para o gráfico "Fora do Estado")<select data-cf="uf">${Object.keys(UFS).map(u => `<option ${u === e.uf ? 'selected' : ''}>${u}</option>`).join('')}</select></label>
+      <label>Nº do relatório no Sankhya<input type="text" data-cf="rel" placeholder="2922" value="${esc(e.rel || '')}"></label>
       <label>Logo<div class="lg">${e.logo ? `<img src="${e.logo}" alt="">` : ''}<input type="file" accept="image/*" data-chg="logo"></div></label>
     </div>
     <label class="muted" style="display:block;margin-top:10px">Regras de categoria de produto (uma por linha: <b>PALAVRA=Categoria</b>; vale a 1ª que aparecer na descrição; o resto vira "Outros")
       <textarea data-cf="regras">${esc(e.regras || DEFAULT_RULES)}</textarea></label>
     <div class="row" style="margin-top:10px">${e.logo ? '<button class="btn sec" data-act="rmlogo">Remover logo</button>' : ''}
       ${E.length > 1 ? '<button class="btn warn" data-act="delemp">Excluir esta empresa</button>' : ''}</div></div>
-  <div class="card sect"><h2>Nova empresa</h2><div class="row"><input type="text" id="newemp" placeholder="Nome da empresa"><button class="btn" data-act="addemp">Adicionar</button></div></div>
+  <div class="card sect"><h2>Nova empresa</h2><div class="row"><input type="text" id="newemp" placeholder="Nome da empresa"><button class="btn" data-act="addemp">Adicionar</button></div></div>`;
+  if (cl) {
+    return aparencia + `<div class="card sect"><h2>Conta e dados</h2>
+      <p class="muted" style="margin-top:0">Conectado como <b>${esc(Nuvem.email())}</b>. Os dados vêm da base online e se atualizam sozinhos (o computador com o conector envia do Sankhya).</p>
+      <p class="muted">${rowsOf().length ? `${nf0.format(rowsOf().length)} linhas de ${dBR(summarize(rowsOf()).from)} a ${dBR(summarize(rowsOf()).to)}` : 'Nenhum dado carregado para esta empresa.'}${fresh(e) ? ` · base verificada em ${fmtDT(fresh(e))}` : ''}</p>
+      <div class="row"><button class="btn" data-act="syncnow">Atualizar agora</button><button class="btn sec" data-act="logout">Sair</button></div></div>`;
+  }
+  return aparencia + `
   <div class="card sect"><h2>Sankhya (atualização automática)</h2>
-    <p class="muted" style="margin-top:0">Funciona no computador onde o <b>conector</b> está rodando (pasta <code>conector</code> do projeto). O app busca os dados nele ao abrir e a cada poucos minutos.</p>
+    <p class="muted" style="margin-top:0">Funciona no computador onde o <b>conector</b> está rodando. Já vem preenchido com o padrão do site (<code>js/config.js</code>); só mude se precisar.</p>
     <div class="form">
-      <label>Endereço do conector<input type="text" data-gf="url" placeholder="http://localhost:8787" value="${esc((S.cfg.conector || {}).url || '')}"></label>
-      <label>Atualizar a cada (min)<input type="text" data-gf="min" placeholder="30" value="${esc((S.cfg.conector || {}).min || '')}"></label>
-      <label>Nº do relatório de "${esc(e.nome)}" no Sankhya<input type="text" data-cf="rel" placeholder="2922" value="${esc(e.rel || '')}"></label>
+      <label>Endereço do conector<input type="text" data-gf="url" placeholder="http://localhost:8787" value="${esc(c.url)}"></label>
+      <label>Atualizar a cada (min)<input type="text" data-gf="min" placeholder="30" value="${esc(c.min)}"></label>
     </div>
     <p class="muted">${e.sync ? 'Última sincronização: ' + new Date(e.sync).toLocaleString('pt-BR') : 'Ainda não sincronizou.'}</p>
     <div class="row"><button class="btn" data-act="syncnow">Sincronizar agora</button></div></div>
@@ -310,9 +343,16 @@ function viewCfg() {
 
 /* ---------- render ---------- */
 const BANNER = {ano: () => S.ano == null ? 'Faturamento' : `${S.ano - 1} x ${S.ano}`, mes: () => 'Desempenho no mês', tab: () => 'Faturamento detalhado', cfg: () => 'Ajustes'};
+function visibleEmps() { // na nuvem, quem só tem acesso a uma empresa não vê as outras
+  const E = S.cfg.empresas;
+  if (!cloud()) return E;
+  const com = E.filter(e => (S.rows[e.id] || []).length);
+  return com.length ? com : E;
+}
 function render() {
   const th = applyTheme(); ensurePeriod();
-  $('#emps').innerHTML = S.cfg.empresas.length > 1 ? S.cfg.empresas.map(e => `<button class="emp" data-act="emp" data-id="${e.id}" aria-pressed="${e.id === S.cfg.ativa}">${e.logo ? `<img src="${e.logo}" alt="">` : `<span class="dot" style="background:${e.cor}"></span>`}${esc(e.nome.split(' ')[0])}</button>`).join('') : '';
+  const vis = visibleEmps();
+  $('#emps').innerHTML = vis.length > 1 ? vis.map(e => `<button class="emp" data-act="emp" data-id="${e.id}" aria-pressed="${e.id === S.cfg.ativa}">${e.logo ? `<img src="${e.logo}" alt="">` : `<span class="dot" style="background:${e.cor}"></span>`}${esc(e.nome.split(' ')[0])}</button>`).join('') : '';
   document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-current', b.dataset.v === S.view));
   $('#banner').textContent = BANNER[S.view]();
   $('#sub').textContent = emp().sub + (S.view === 'mes' && S.ano != null ? ` | ${MESES[S.mes] ? MESES[S.mes][0].toUpperCase() + MESES[S.mes].slice(1) : ''}/${S.ano}` : '');
@@ -320,46 +360,107 @@ function render() {
   if (S.view === 'tab') renderTable();
 }
 
-/* ---------- sincronização com o conector Sankhya ---------- */
+/* ---------- sincronização ---------- */
+const byDate = (x, y) => x.d < y.d ? -1 : x.d > y.d ? 1 : 0;
+// (A) base online: lê só os meses que mudaram
+async function syncCloud(e) {
+  if (!e.rel) return false;
+  const q = encodeURIComponent, R = '/rest/v1/base_mensal?';
+  let meta = await Nuvem.get(`${R}select=mes,atualizado&rel=eq.${q(e.rel)}&order=mes`);
+  const hb = meta.find(m => m.mes === '0000-00');
+  meta = meta.filter(m => m.mes !== '0000-00');
+  const prev = e.nuvem || {}, stamp = Object.fromEntries(meta.map(m => [m.mes, m.atualizado]));
+  const want = meta.filter(m => prev[m.mes] !== m.atualizado).map(m => m.mes);
+  const gone = Object.keys(prev).filter(m => !(m in stamp));
+  const hbChanged = (hb && hb.atualizado) !== e.nuvemHb;
+  e.nuvemHb = hb ? hb.atualizado : e.nuvemHb;
+  if (!want.length && !gone.length) { if (hbChanged) await saveCfg(); return false; }
+  let rows = e.nuvem ? (S.rows[e.id] || []).filter(r => !want.includes(r.d.slice(0, 7)) && !gone.includes(r.d.slice(0, 7))) : [];
+  if (want.length) {
+    const data = await Nuvem.get(`${R}select=mes,dados&rel=eq.${q(e.rel)}&mes=in.(${want.join(',')})`);
+    data.forEach(x => { rows = rows.concat(x.dados || []); });
+  }
+  S.rows[e.id] = decorate(rows, e).sort(byDate);
+  e.nuvem = stamp; e.sync = new Date().toISOString();
+  await saveRows(e.id); await saveCfg();
+  return true;
+}
+// (B) conector local (sem base online)
 async function diagnose(base) {
   try { await fetch(base + '/status', {mode: 'no-cors', targetAddressSpace: 'loopback'}); }
   catch (_) { return 'não consegui falar com o conector. Confirme que a janela preta do INICIAR.bat está aberta e, se o Chrome perguntar, PERMITA o acesso a dispositivos na rede local (cadeado ao lado do endereço > Configurações do site).'; }
   return 'o conector está de pé, mas o navegador bloqueou a resposta. Confira "origens_permitidas" no conector.ini (deve ser o endereço do site, sem barra no final) e reinicie o conector.';
 }
-async function syncEmp(e, quiet) {
-  const c = S.cfg.conector || {};
+async function syncLocal(e) {
+  const c = conn();
   if (!c.url || !e.rel) return false;
-  try {
-    const base = c.url.replace(/\/dados\.json.*$/, '').replace(/\/+$/, '');
-    let r;
-    try { r = await fetch(base + '/dados.json?rel=' + encodeURIComponent(e.rel), {targetAddressSpace: 'loopback'}); }
-    catch (_) { throw new Error(await diagnose(base)); }
-    const d = await r.json();
-    if (!r.ok) throw new Error(d.erro || 'HTTP ' + r.status);
-    if (!Array.isArray(d.rows) || !d.rows.length) throw new Error(d.erro || 'O conector ainda não tem dados.');
-    const sm = summarize(d.rows), keep = (S.rows[e.id] || []).filter(x => x.d < sm.from || x.d > sm.to);
-    S.rows[e.id] = decorate(keep.concat(d.rows), e).sort((x, y) => x.d < y.d ? -1 : x.d > y.d ? 1 : 0);
-    e.sync = d.atualizado || new Date().toISOString();
-    await saveRows(e.id); await saveCfg();
-    return true;
-  } catch (err) {
-    if (!quiet) toast('Conector: ' + err.message, 12000);
-    return false;
-  }
+  const base = c.url.replace(/\/dados\.json.*$/, '').replace(/\/+$/, '');
+  let r;
+  try { r = await fetch(base + '/dados.json?rel=' + encodeURIComponent(e.rel), {targetAddressSpace: 'loopback'}); }
+  catch (_) { throw new Error(await diagnose(base)); }
+  const d = await r.json();
+  if (!r.ok) throw new Error(d.erro || 'HTTP ' + r.status);
+  if (!Array.isArray(d.rows) || !d.rows.length) throw new Error(d.erro || 'O conector ainda não tem dados.');
+  const sm = summarize(d.rows), keep = (S.rows[e.id] || []).filter(x => x.d < sm.from || x.d > sm.to);
+  S.rows[e.id] = decorate(keep.concat(d.rows), e).sort(byDate);
+  e.sync = d.atualizado || new Date().toISOString();
+  await saveRows(e.id); await saveCfg();
+  return true;
 }
+let syncing = false, syncErr = false;
 async function syncAll(quiet) {
-  let any = false;
-  for (const e of S.cfg.empresas) if (await syncEmp(e, quiet)) any = true;
-  if (any && S.view !== 'cfg') render();
-  if (any && !quiet) { toast('Atualizado com o Sankhya.'); if (S.view === 'cfg') render(); }
+  if (syncing) return false;
+  syncing = true;
+  let any = false; syncErr = false;
+  try {
+    if (cloud() && !Nuvem.logado()) { showLogin(); return false; }
+    for (const e of S.cfg.empresas) {
+      try { if (await (cloud() ? syncCloud(e) : syncLocal(e))) any = true; }
+      catch (err) {
+        if (err.code === 'login') { showLogin(err.message === 'login' ? '' : err.message); return any; }
+        syncErr = true;
+        if (!quiet) toast((cloud() ? 'Base online: ' : 'Conector: ') + (err.message === 'Failed to fetch' ? 'sem conexão com a internet.' : err.message), 12000);
+      }
+    }
+  } finally { syncing = false; }
+  if (cloud()) { // quem só tem acesso a uma empresa vai direto para ela
+    const vis = visibleEmps();
+    if (!vis.some(e => e.id === S.cfg.ativa)) { S.cfg.ativa = vis[0].id; S.ano = null; S.mes = null; S.tab.from = ''; await saveCfg(); any = true; }
+  }
+  if (any || (!quiet && (S.view === 'cfg' || S.view === 'tab'))) render();
+  if (any && !quiet) toast(cloud() ? 'Dados atualizados.' : 'Atualizado com o Sankhya.');
   return any;
 }
 let syncT;
 function startAuto() {
   clearInterval(syncT);
-  const c = S.cfg.conector || {};
-  if (c.url) syncT = setInterval(() => syncAll(true), Math.max(5, +c.min || 30) * 60000);
+  if (cloud() || conn().url) syncT = setInterval(() => syncAll(true), conn().min * 60000);
 }
+// login
+function showLogin(msg) {
+  let el = $('#login');
+  if (!el) { el = document.createElement('div'); el.id = 'login'; el.className = 'login'; document.body.appendChild(el); }
+  el.hidden = false;
+  const e = emp();
+  el.innerHTML = `<form class="card" id="loginform">${e.logo ? `<img src="${e.logo}" alt="">` : ''}<h2>Indicadores de Faturamento</h2>
+    <p class="muted" style="margin:0;text-align:center">Entre com seu e-mail e senha.</p>
+    <label>E-mail<input type="email" name="email" autocomplete="username" required></label>
+    <label>Senha<input type="password" name="senha" autocomplete="current-password" required></label>
+    <div class="err" id="loginerr">${esc(msg || '')}</div><button class="btn" type="submit">Entrar</button></form>`;
+}
+document.addEventListener('submit', async ev => {
+  if (ev.target.id !== 'loginform') return;
+  ev.preventDefault();
+  const f = ev.target, err = $('#loginerr'), btn = f.querySelector('button');
+  btn.disabled = true; err.textContent = '';
+  try {
+    await Nuvem.login(f.email.value, f.senha.value);
+    $('#login').hidden = true;
+    await syncAll(false); render();
+  } catch (e) {
+    err.textContent = /invalid login|credentials/i.test(e.message) || e.status === 400 ? 'E-mail ou senha incorretos.' : (e.message === 'Failed to fetch' ? 'Sem conexão com a internet.' : e.message);
+  } finally { btn.disabled = false; }
+});
 
 /* ---------- eventos ---------- */
 async function setDemo() {
@@ -376,13 +477,21 @@ const acts = {
   },
   emp: async b => { S.cfg.ativa = b.dataset.id; S.ano = null; S.mes = null; S.tab.from = ''; S.pending = null; await saveCfg(); render(); },
   demo: setDemo,
-  syncnow: () => syncAll(false),
+  syncnow: async () => { const ok = await syncAll(false), lg = $('#login'); if (!ok && !syncErr && !(lg && !lg.hidden)) toast('Já está tudo atualizado.'); },
+  logout: async () => {
+    Nuvem.logout(); S.rows = {};
+    for (const e of S.cfg.empresas) { await Store.del('rows:' + e.id); e.nuvem = undefined; e.sync = undefined; S.rows[e.id] = []; }
+    await saveCfg(); S.ano = null; S.mes = null; S.tab.from = ''; render(); showLogin();
+  },
   seg: b => { S.tab[b.dataset.k] = b.dataset.v; if (b.dataset.k === 'mode') S.tab.sort = {k: 'val', dir: -1}; render(); },
   sort: b => { const s = S.tab.sort, k = b.dataset.k; S.tab.sort = {k, dir: s.k === k ? -s.dir : (k === 'cli' || k === 'prod' || k === 'uf' || k === 'un' ? 1 : -1)}; renderTable(); },
   preset: b => {
+    S.tab.hoje = b.dataset.p === 'hoje';
+    if (S.tab.hoje) { S.tab.from = S.tab.to = todayISO(); render(); return; }
     const rows = rowsOf(), mx = rows.reduce((a, r) => r.d > a ? r.d : a, ''), mn = rows.reduce((a, r) => r.d < a ? r.d : a, '9');
     const p = b.dataset.p; S.tab.to = mx; S.tab.from = p === 'mes' ? mx.slice(0, 8) + '01' : p === 'ano' ? mx.slice(0, 4) + '-01-01' : mn; render();
   },
+  fopen: () => { S.tab.fopen = !S.tab.fopen; render(); },
   export: exportTable,
   rmlogo: async () => { emp().logo = ''; await saveCfg(); render(); },
   addemp: async () => {
@@ -415,8 +524,8 @@ const acts = {
 const chg = {
   ano: el => { S.ano = +el.value; S.mes = null; render(); },
   mes: el => { S.mes = +el.value; render(); },
-  from: el => { S.tab.from = el.value; renderTable(); },
-  to: el => { S.tab.to = el.value; renderTable(); },
+  from: el => { S.tab.from = el.value; S.tab.hoje = false; renderTable(); },
+  to: el => { S.tab.to = el.value; S.tab.hoje = false; renderTable(); },
   q: el => { S.tab.q = el.value; renderTable(); },
   logo: el => {
     const f = el.files[0]; if (!f) return;
@@ -474,7 +583,7 @@ async function init() {
   S.cfg.empresas.forEach(e => { if (!e.rel) e.rel = {coplast: '2922', riolimpo: '2925'}[e.id] || ''; });
   if (!S.cfg.empresas.some(e => e.id === S.cfg.ativa)) S.cfg.ativa = S.cfg.empresas[0].id;
   render();
-  if ((S.cfg.conector || {}).url) syncAll(true);
+  if (cloud() && !Nuvem.logado()) showLogin(); else syncAll(true);
   startAuto();
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
 }

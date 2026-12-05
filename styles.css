@@ -137,3 +137,5 @@ body.side-collapsed .side .lb{display:none}
 .login input{font-size:16px}
 .login .err{color:var(--down);font-size:13px;min-height:18px}
 @media (max-width:520px){.g-hoje{grid-template-columns:1fr}}
+
+.fpanel{margin-bottom:10px}.fpanel .fl:first-child{margin-bottom:10px}
