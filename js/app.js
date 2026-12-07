@@ -13,7 +13,7 @@ const DEFAULT_CFG = () => ({ativa: 'coplast', empresas: [
 ]});
 
 const S = {cfg: null, rows: {}, view: 'ano', ano: null, mes: null, pending: null,
-  tab: {from: '', to: '', tipo: 'todos', dims: ['cli'], q: '', nf: '', sort: {k: 'val', dir: -1}}};
+  tab: {from: '', to: '', tipo: 'todos', dims: ['cli'], liq: false, q: '', nf: '', sort: {k: 'val', dir: -1}}};
 
 /* ---------- formatação ---------- */
 const nf0 = new Intl.NumberFormat('pt-BR', {maximumFractionDigits: 0});
@@ -65,7 +65,7 @@ const COLS = {
   d: ['dtnegoc', 'data', 'dtnegociacao'], nota: ['nronota', 'nota', 'numnota'], cli: ['nomedoparceiro', 'parceiro', 'cliente'],
   uf: ['ufparceiro', 'uf'], grupo: ['descricaodogrupo', 'grupo'], cod: ['codproduto'], prod: ['descprodutos', 'produto', 'descproduto'],
   un: ['un'], qtd: ['qtdenegoc', 'qtde', 'quantidade'], vu: ['valorunitario'], val: ['valoritens', 'valor', 'valortotal'],
-  top: ['descricaodatop', 'top'],
+  top: ['descricaodatop', 'top'], cr: ['nomecr', 'centroderesultado', 'centroderesultado'],
 };
 function parseDate(v) {
   if (v instanceof Date && !isNaN(v)) return `${v.getFullYear()}-${String(v.getMonth() + 1).padStart(2, '0')}-${String(v.getDate()).padStart(2, '0')}`;
@@ -102,7 +102,7 @@ function normalize(aoa) {
     if (!d || !cli) { if (a.some(c => c !== '' && c != null)) skipped++; continue; }
     rows.push({d, nota: String(g('nota')).replace(/\.0$/, ''), cli, uf: String(g('uf')).trim().toUpperCase(), grupo: String(g('grupo')).trim(),
       cod: String(g('cod')).replace(/\.0$/, ''), prod: String(g('prod')).trim(), un: String(g('un')).trim(), qtd: num(g('qtd')), vu: num(g('vu')),
-      val: num(g('val')), top: String(g('top')).trim()});
+      val: num(g('val')), top: String(g('top')).trim(), cr: String(g('cr')).trim()});
   }
   return {rows, skipped};
 }
@@ -214,31 +214,31 @@ function viewMes(th) {
 
 /* ----- tabela ----- */
 function tabRows() {
-  const t = S.tab, q = norm(t.q), nfq = String(t.nf || '').trim(), dims = t.dims && t.dims.length ? t.dims : ['cli'], dc = dims.includes('cli'), dp = dims.includes('prod'), dn = dims.includes('nf');
+  const t = S.tab, q = norm(t.q), nfq = String(t.nf || '').trim(), dims = t.dims && t.dims.length ? t.dims : ['cli'], dc = dims.includes('cli'), dp = dims.includes('prod'), dn = dims.includes('nf'), dr = dims.includes('cr');
   const rows = rowsOf().filter(r => (!t.from || r.d >= t.from) && (!t.to || r.d <= t.to) &&
-    (t.tipo === 'todos' || (t.tipo === 'ind' ? r.t === 'I' : r.t === 'S')) && (!q || norm(r.cli + ' ' + r.prod).includes(q)) && (!nfq || String(r.nota).includes(nfq)));
+    (t.tipo === 'todos' || (t.tipo === 'ind' ? r.t === 'I' : r.t === 'S')) && (!q || norm(r.cli + ' ' + r.prod + ' ' + (r.cr || '')).includes(q)) && (!nfq || String(r.nota).includes(nfq)));
   const g = {};
   rows.forEach(r => {
-    const k = [dn ? r.nota : '', dc ? r.cli : '', dp ? r.prod : ''].join('\u0001');
-    const o = g[k] || (g[k] = {cli: r.cli, prod: r.prod, uf: r.uf, un: r.un, nf: r.nota, d: r.d, itens: 0, qtd: 0, val: 0, notas: new Set(), clis: new Set()});
-    o.itens++; if (r.d < o.d) o.d = r.d; o.qtd += r.qtd; o.val += r.val; o.notas.add(r.nota); o.clis.add(r.cli);
+    const k = [dn ? r.nota : '', dc ? r.cli : '', dp ? r.prod : '', dr ? (r.cr || '(sem CR)') : ''].join('\u0001');
+    const o = g[k] || (g[k] = {cli: r.cli, prod: r.prod, cr: r.cr || '(sem CR)', uf: r.uf, un: r.un, nf: r.nota, d: r.d, itens: 0, qtd: 0, val: 0, liq: 0, notas: new Set(), clis: new Set()});
+    o.itens++; if (r.d < o.d) o.d = r.d; o.qtd += r.qtd; o.val += r.val; o.liq += (r.liq != null ? r.liq : r.val); o.notas.add(r.nota); o.clis.add(r.cli);
   });
-  const list = Object.values(g), tot = list.reduce((a, o) => a + o.val, 0);
-  const cols = [dn && ['d', 'Data'], dn && ['nf', 'NF'], (dc || dn) && ['cli', 'Cliente'], dp && ['prod', 'Produto'], (dc || dn) && ['uf', 'UF'], dp && ['un', 'Un.'],
-    dp && ['qtd', 'Qtde', 1], dn && ['itens', 'Itens', 1], dc && !dn && ['notas', 'Notas', 1], dp && !dc && !dn && ['nc', 'Clientes', 1], ['val', 'Valor (R$)', 1], ['pct', '%', 1]].filter(Boolean);
+  const list = Object.values(g), tot = list.reduce((a, o) => a + o.val, 0), totL = list.reduce((a, o) => a + o.liq, 0);
+  const cols = [dn && ['d', 'Data'], dn && ['nf', 'NF'], (dc || dn) && ['cli', 'Cliente'], dp && ['prod', 'Produto'], dr && ['cr', 'Centro de Resultado'], (dc || dn) && ['uf', 'UF'], dp && ['un', 'Un.'],
+    dp && ['qtd', 'Qtde', 1], dn && ['itens', 'Itens', 1], dc && !dn && ['notas', 'Notas', 1], dp && !dc && !dn && ['nc', 'Clientes', 1], ['val', 'Valor (R$)', 1], t.liq && ['liq', 'Vlr líquido (R$)', 1], ['pct', '%', 1]].filter(Boolean);
   list.forEach(o => { o.notas = o.notas.size; o.nc = o.clis.size; o.pct = tot ? o.val / tot * 100 : 0; });
   const {k, dir} = t.sort, ok = cols.some(c => c[0] === k) ? k : 'val';
   list.sort((a, b) => (typeof a[ok] === 'number' ? a[ok] - b[ok] : String(a[ok]).localeCompare(String(b[ok]), 'pt-BR')) * dir);
-  return {list, cols, tot, n: rows.length};
+  return {list, cols, tot, totL, n: rows.length};
 }
-const cell = (o, k) => k === 'd' ? dBR(o.d) : k === 'itens' ? o.itens : k === 'val' ? nf2.format(o.val) : k === 'qtd' ? nf0.format(o.qtd) : k === 'pct' ? nf2.format(o.pct) + '%' : k === 'notas' || k === 'nc' ? o[k] : esc(o[k]);
+const cell = (o, k) => k === 'liq' ? nf2.format(o.liq) : k === 'd' ? dBR(o.d) : k === 'itens' ? o.itens : k === 'val' ? nf2.format(o.val) : k === 'qtd' ? nf0.format(o.qtd) : k === 'pct' ? nf2.format(o.pct) + '%' : k === 'notas' || k === 'nc' ? o[k] : esc(o[k]);
 function renderTable() {
   const box = $('#tblwrap'); if (!box) return;
-  const {list, cols, tot, n} = tabRows();
+  const {list, cols, tot, totL, n} = tabRows();
   const arrow = k => S.tab.sort.k === k ? (S.tab.sort.dir < 0 ? ' ▼' : ' ▲') : '';
   box.innerHTML = `<div class="tw"><table><thead><tr>${cols.map(c => `<th class="${c[2] ? 'n' : ''}" data-act="sort" data-k="${c[0]}">${c[1]}${arrow(c[0])}</th>`).join('')}</tr></thead>
     <tbody>${list.map(o => `<tr>${cols.map(c => `<td class="${c[2] ? 'n' : ''}">${cell(o, c[0])}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${cols.length}" class="muted">Nada encontrado.</td></tr>`}</tbody>
-    <tfoot><tr><td colspan="${cols.length - 2 + (cols.some(c => c[0] === 'val') ? 0 : 1)}">Total — ${list.length} linhas (${n} itens)</td><td class="n">${nf2.format(tot)}</td><td class="n">100%</td></tr></tfoot></table></div>`;
+    <tfoot><tr><td colspan="${cols.findIndex(c => c[0] === 'val')}">Total — ${list.length} linhas (${n} itens)</td><td class="n">${nf2.format(tot)}</td>${S.tab.liq ? `<td class="n">${nf2.format(totL)}</td>` : ''}<td class="n">100%</td></tr></tfoot></table></div>`;
 }
 function hojeCards() {
   const e = emp(), all = rowsOf(), td = todayISO(), ym = td.slice(0, 7);
@@ -257,9 +257,9 @@ function viewTab() {
   const t = S.tab;
   if (!t.from) { const mx = rows.reduce((a, r) => r.d > a ? r.d : a, ''); t.to = mx; t.from = mx.slice(0, 8) + '01'; }
   const seg = (k, opts) => `<div class="seg">${opts.map(([v, l]) => `<button data-act="seg" data-k="${k}" data-v="${v}" aria-pressed="${t[k] === v}">${l}</button>`).join('')}</div>`;
-  const MD = {cli: 'Cliente', prod: 'Produto', nf: 'NF'}, TP = {todos: 'Todos', ind: 'Indústria', srv: 'Serviços'};
+  const MD = {cli: 'Cliente', prod: 'Produto', nf: 'NF', cr: 'Centro de Resultado'}, TP = {todos: 'Todos', ind: 'Indústria', srv: 'Serviços'};
   const fmtD = d => d.split('-').reverse().join('/');
-  const resumo = `${t.hoje ? 'Hoje' : fmtD(t.from) + ' a ' + fmtD(t.to)} · ${['cli', 'prod', 'nf'].filter(d => t.dims.includes(d)).map(d => MD[d]).join(' + ')} · ${TP[t.tipo]}${t.q ? ' · “' + esc(t.q) + '”' : ''}${t.nf ? ' · NF ' + esc(t.nf) : ''}`;
+  const resumo = `${t.hoje ? 'Hoje' : fmtD(t.from) + ' a ' + fmtD(t.to)} · ${['cli', 'prod', 'nf', 'cr'].filter(d => t.dims.includes(d)).map(d => MD[d]).join(' + ')} · ${TP[t.tipo]}${t.q ? ' · “' + esc(t.q) + '”' : ''}${t.nf ? ' · NF ' + esc(t.nf) : ''}`;
   return (t.hoje ? hojeCards() : '') + `<div class="fl">
     <button class="btn hoje ${t.hoje ? '' : 'sec'}" data-act="preset" data-p="hoje">Hoje</button>
     <button class="btn sec" data-act="fopen" aria-expanded="${!!t.fopen}">⚙ Filtros ${t.fopen ? '▴' : '▾'}</button>
@@ -270,21 +270,24 @@ function viewTab() {
     <div class="seg"><button data-act="preset" data-p="mes">Mês</button><button data-act="preset" data-p="ano">Ano</button><button data-act="preset" data-p="tudo">Tudo</button></div>
     <label>Buscar <input type="search" data-chg="q" placeholder="cliente ou produto" value="${esc(t.q)}"></label>
     <label>NF <input type="search" data-chg="nf" inputmode="numeric" placeholder="nº da nota" value="${esc(t.nf || '')}" style="width:120px"></label></div>
-  <div class="fl" style="margin:0"><span class="muted">Agrupar por:</span><div class="seg">${[['cli', 'Cliente'], ['prod', 'Produto'], ['nf', 'NF']].map(([v, l]) => `<button data-act="dim" data-v="${v}" aria-pressed="${t.dims.includes(v)}">${l}</button>`).join('')}</div>
-    ${seg('tipo', [['todos', 'Todos'], ['ind', 'Indústria'], ['srv', 'Serviços']])}</div></div>` : ''}
+  <div class="fl" style="margin:0"><span class="muted">Agrupar por:</span><div class="seg">${[['cli', 'Cliente'], ['prod', 'Produto'], ['nf', 'NF'], ['cr', 'Centro de Resultado']].map(([v, l]) => `<button data-act="dim" data-v="${v}" aria-pressed="${t.dims.includes(v)}">${l}</button>`).join('')}</div>
+    ${seg('tipo', [['todos', 'Todos'], ['ind', 'Indústria'], ['srv', 'Serviços']])}
+    <div class="seg"><button data-act="liqtoggle" aria-pressed="${!!t.liq}">Vlr líquido</button></div></div>
+  ${t.liq && t.dims.includes('prod') ? '<div class="muted" style="margin-top:8px">O líquido é por nota; por produto ele é rateado pela quantidade de cada item.</div>' : ''}</div>` : ''}
   <div id="tblwrap"></div>`;
 }
 async function exportTable() {
   const {list, cols} = tabRows(); const t = S.tab;
   const head = cols.map(c => c[1]), body = list.map(o => cols.map(c => c[0] === 'pct' ? +(o.pct / 100).toFixed(6) : c[0] === 'd' ? dBR(o.d) : o[c[0]]));
   const tot = list.reduce((a, o) => a + o.val, 0);
-  const foot = cols.map((c, i) => i === 0 ? 'TOTAL' : c[0] === 'val' ? tot : c[0] === 'pct' ? 1 : '');
-  const name = `Faturamento_${emp().nome.replace(/[^\w\-]+/g, '_')}_${t.from}_a_${t.to}_${['cli', 'prod', 'nf'].filter(d => t.dims.includes(d)).map(d => ({cli: 'cliente', prod: 'produto', nf: 'NF'})[d]).join('_')}`;
+  const totL = list.reduce((a, o) => a + o.liq, 0);
+  const foot = cols.map((c, i) => i === 0 ? 'TOTAL' : c[0] === 'val' ? tot : c[0] === 'liq' ? totL : c[0] === 'pct' ? 1 : '');
+  const name = `Faturamento_${emp().nome.replace(/[^\w\-]+/g, '_')}_${t.from}_a_${t.to}_${['cli', 'prod', 'nf', 'cr'].filter(d => t.dims.includes(d)).map(d => ({cli: 'cliente', prod: 'produto', nf: 'NF', cr: 'CR'})[d]).join('_')}`;
   try {
     await loadXLSX();
     const ws = XLSX.utils.aoa_to_sheet([head, ...body, foot]);
-    cols.forEach((c, ci) => { for (let r = 1; r <= body.length + 1; r++) { const a = XLSX.utils.encode_cell({r, c: ci}); if (ws[a] && typeof ws[a].v === 'number') ws[a].z = c[0] === 'pct' ? '0.00%' : c[0] === 'val' ? '#,##0.00' : '#,##0'; } });
-    ws['!cols'] = cols.map(c => ({wch: c[0] === 'cli' || c[0] === 'prod' ? 40 : 14}));
+    cols.forEach((c, ci) => { for (let r = 1; r <= body.length + 1; r++) { const a = XLSX.utils.encode_cell({r, c: ci}); if (ws[a] && typeof ws[a].v === 'number') ws[a].z = c[0] === 'pct' ? '0.00%' : c[0] === 'val' || c[0] === 'liq' ? '#,##0.00' : '#,##0'; } });
+    ws['!cols'] = cols.map(c => ({wch: c[0] === 'cli' || c[0] === 'prod' || c[0] === 'cr' ? 40 : 14}));
     const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Faturamento');
     XLSX.writeFile(wb, name + '.xlsx');
   } catch (err) { // sem biblioteca: CSV (abre no Excel)
@@ -490,6 +493,7 @@ const acts = {
     const rows = rowsOf(), mx = rows.reduce((a, r) => r.d > a ? r.d : a, ''), mn = rows.reduce((a, r) => r.d < a ? r.d : a, '9');
     const p = b.dataset.p; S.tab.to = mx; S.tab.from = p === 'mes' ? mx.slice(0, 8) + '01' : p === 'ano' ? mx.slice(0, 4) + '-01-01' : mn; render();
   },
+  liqtoggle: () => { S.tab.liq = !S.tab.liq; render(); },
   fopen: () => { S.tab.fopen = !S.tab.fopen; render(); },
   export: exportTable,
   rmlogo: async () => { emp().logo = ''; await saveCfg(); render(); },
