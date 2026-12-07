@@ -13,7 +13,7 @@ const DEFAULT_CFG = () => ({ativa: 'coplast', empresas: [
 ]});
 
 const S = {cfg: null, rows: {}, view: 'ano', ano: null, mes: null, pending: null,
-  tab: {from: '', to: '', tipo: 'todos', mode: 'cli', q: '', nf: '', sort: {k: 'val', dir: -1}}};
+  tab: {from: '', to: '', tipo: 'todos', dims: ['cli'], q: '', nf: '', sort: {k: 'val', dir: -1}}};
 
 /* ---------- formatação ---------- */
 const nf0 = new Intl.NumberFormat('pt-BR', {maximumFractionDigits: 0});
@@ -214,23 +214,18 @@ function viewMes(th) {
 
 /* ----- tabela ----- */
 function tabRows() {
-  const t = S.tab, q = norm(t.q), nfq = String(t.nf || '').trim();
+  const t = S.tab, q = norm(t.q), nfq = String(t.nf || '').trim(), dims = t.dims && t.dims.length ? t.dims : ['cli'], dc = dims.includes('cli'), dp = dims.includes('prod'), dn = dims.includes('nf');
   const rows = rowsOf().filter(r => (!t.from || r.d >= t.from) && (!t.to || r.d <= t.to) &&
     (t.tipo === 'todos' || (t.tipo === 'ind' ? r.t === 'I' : r.t === 'S')) && (!q || norm(r.cli + ' ' + r.prod).includes(q)) && (!nfq || String(r.nota).includes(nfq)));
   const g = {};
   rows.forEach(r => {
-    const k = t.mode === 'cli' ? r.cli : t.mode === 'prod' ? r.prod : t.mode === 'nf' ? r.nota + '\u0001' + r.cli : r.cli + '\u0001' + r.prod;
+    const k = [dn ? r.nota : '', dc ? r.cli : '', dp ? r.prod : ''].join('\u0001');
     const o = g[k] || (g[k] = {cli: r.cli, prod: r.prod, uf: r.uf, un: r.un, nf: r.nota, d: r.d, itens: 0, qtd: 0, val: 0, notas: new Set(), clis: new Set()});
     o.itens++; if (r.d < o.d) o.d = r.d; o.qtd += r.qtd; o.val += r.val; o.notas.add(r.nota); o.clis.add(r.cli);
   });
   const list = Object.values(g), tot = list.reduce((a, o) => a + o.val, 0);
-  const cols = t.mode === 'nf'
-    ? [['d', 'Data'], ['nf', 'NF'], ['cli', 'Cliente'], ['uf', 'UF'], ['itens', 'Itens', 1], ['val', 'Valor (R$)', 1], ['pct', '%', 1]]
-    : t.mode === 'cli'
-    ? [['cli', 'Cliente'], ['uf', 'UF'], ['notas', 'Notas', 1], ['val', 'Valor (R$)', 1], ['pct', '%', 1]]
-    : t.mode === 'prod'
-      ? [['prod', 'Produto'], ['un', 'Un.'], ['qtd', 'Qtde', 1], ['nc', 'Clientes', 1], ['val', 'Valor (R$)', 1], ['pct', '%', 1]]
-      : [['cli', 'Cliente'], ['prod', 'Produto'], ['uf', 'UF'], ['un', 'Un.'], ['qtd', 'Qtde', 1], ['val', 'Valor (R$)', 1], ['pct', '%', 1]];
+  const cols = [dn && ['d', 'Data'], dn && ['nf', 'NF'], (dc || dn) && ['cli', 'Cliente'], dp && ['prod', 'Produto'], (dc || dn) && ['uf', 'UF'], dp && ['un', 'Un.'],
+    dp && ['qtd', 'Qtde', 1], dn && ['itens', 'Itens', 1], dc && !dn && ['notas', 'Notas', 1], dp && !dc && !dn && ['nc', 'Clientes', 1], ['val', 'Valor (R$)', 1], ['pct', '%', 1]].filter(Boolean);
   list.forEach(o => { o.notas = o.notas.size; o.nc = o.clis.size; o.pct = tot ? o.val / tot * 100 : 0; });
   const {k, dir} = t.sort, ok = cols.some(c => c[0] === k) ? k : 'val';
   list.sort((a, b) => (typeof a[ok] === 'number' ? a[ok] - b[ok] : String(a[ok]).localeCompare(String(b[ok]), 'pt-BR')) * dir);
@@ -262,9 +257,9 @@ function viewTab() {
   const t = S.tab;
   if (!t.from) { const mx = rows.reduce((a, r) => r.d > a ? r.d : a, ''); t.to = mx; t.from = mx.slice(0, 8) + '01'; }
   const seg = (k, opts) => `<div class="seg">${opts.map(([v, l]) => `<button data-act="seg" data-k="${k}" data-v="${v}" aria-pressed="${t[k] === v}">${l}</button>`).join('')}</div>`;
-  const MD = {cli: 'Por cliente', cliprod: 'Cliente + produto', prod: 'Por produto', nf: 'Por NF'}, TP = {todos: 'Todos', ind: 'Indústria', srv: 'Serviços'};
+  const MD = {cli: 'Cliente', prod: 'Produto', nf: 'NF'}, TP = {todos: 'Todos', ind: 'Indústria', srv: 'Serviços'};
   const fmtD = d => d.split('-').reverse().join('/');
-  const resumo = `${t.hoje ? 'Hoje' : fmtD(t.from) + ' a ' + fmtD(t.to)} · ${MD[t.mode]} · ${TP[t.tipo]}${t.q ? ' · “' + esc(t.q) + '”' : ''}${t.nf ? ' · NF ' + esc(t.nf) : ''}`;
+  const resumo = `${t.hoje ? 'Hoje' : fmtD(t.from) + ' a ' + fmtD(t.to)} · ${['cli', 'prod', 'nf'].filter(d => t.dims.includes(d)).map(d => MD[d]).join(' + ')} · ${TP[t.tipo]}${t.q ? ' · “' + esc(t.q) + '”' : ''}${t.nf ? ' · NF ' + esc(t.nf) : ''}`;
   return (t.hoje ? hojeCards() : '') + `<div class="fl">
     <button class="btn hoje ${t.hoje ? '' : 'sec'}" data-act="preset" data-p="hoje">Hoje</button>
     <button class="btn sec" data-act="fopen" aria-expanded="${!!t.fopen}">⚙ Filtros ${t.fopen ? '▴' : '▾'}</button>
@@ -275,7 +270,7 @@ function viewTab() {
     <div class="seg"><button data-act="preset" data-p="mes">Mês</button><button data-act="preset" data-p="ano">Ano</button><button data-act="preset" data-p="tudo">Tudo</button></div>
     <label>Buscar <input type="search" data-chg="q" placeholder="cliente ou produto" value="${esc(t.q)}"></label>
     <label>NF <input type="search" data-chg="nf" inputmode="numeric" placeholder="nº da nota" value="${esc(t.nf || '')}" style="width:120px"></label></div>
-  <div class="fl" style="margin:0">${seg('mode', [['cli', 'Por cliente'], ['cliprod', 'Cliente + produto'], ['prod', 'Por produto'], ['nf', 'Por NF']])}
+  <div class="fl" style="margin:0"><span class="muted">Agrupar por:</span><div class="seg">${[['cli', 'Cliente'], ['prod', 'Produto'], ['nf', 'NF']].map(([v, l]) => `<button data-act="dim" data-v="${v}" aria-pressed="${t.dims.includes(v)}">${l}</button>`).join('')}</div>
     ${seg('tipo', [['todos', 'Todos'], ['ind', 'Indústria'], ['srv', 'Serviços']])}</div></div>` : ''}
   <div id="tblwrap"></div>`;
 }
@@ -284,7 +279,7 @@ async function exportTable() {
   const head = cols.map(c => c[1]), body = list.map(o => cols.map(c => c[0] === 'pct' ? +(o.pct / 100).toFixed(6) : c[0] === 'd' ? dBR(o.d) : o[c[0]]));
   const tot = list.reduce((a, o) => a + o.val, 0);
   const foot = cols.map((c, i) => i === 0 ? 'TOTAL' : c[0] === 'val' ? tot : c[0] === 'pct' ? 1 : '');
-  const name = `Faturamento_${emp().nome.replace(/[^\w\-]+/g, '_')}_${t.from}_a_${t.to}_${{cli: 'por_cliente', cliprod: 'cliente_produto', prod: 'por_produto', nf: 'por_NF'}[t.mode]}`;
+  const name = `Faturamento_${emp().nome.replace(/[^\w\-]+/g, '_')}_${t.from}_a_${t.to}_${['cli', 'prod', 'nf'].filter(d => t.dims.includes(d)).map(d => ({cli: 'cliente', prod: 'produto', nf: 'NF'})[d]).join('_')}`;
   try {
     await loadXLSX();
     const ws = XLSX.utils.aoa_to_sheet([head, ...body, foot]);
@@ -486,7 +481,8 @@ const acts = {
     for (const e of S.cfg.empresas) { await Store.del('rows:' + e.id); e.nuvem = undefined; e.sync = undefined; S.rows[e.id] = []; }
     await saveCfg(); S.ano = null; S.mes = null; S.tab.from = ''; render(); showLogin();
   },
-  seg: b => { S.tab[b.dataset.k] = b.dataset.v; if (b.dataset.k === 'mode') S.tab.sort = {k: 'val', dir: -1}; render(); },
+  dim: b => { const d = S.tab.dims, v = b.dataset.v, i = d.indexOf(v); if (i >= 0) { if (d.length > 1) d.splice(i, 1); } else d.push(v); S.tab.sort = {k: 'val', dir: -1}; render(); },
+  seg: b => { S.tab[b.dataset.k] = b.dataset.v; render(); },
   sort: b => { const s = S.tab.sort, k = b.dataset.k; S.tab.sort = {k, dir: s.k === k ? -s.dir : (k === 'cli' || k === 'prod' || k === 'uf' || k === 'un' ? 1 : -1)}; renderTable(); },
   preset: b => {
     S.tab.hoje = b.dataset.p === 'hoje';
