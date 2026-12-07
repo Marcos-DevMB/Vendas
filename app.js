@@ -13,7 +13,7 @@ const DEFAULT_CFG = () => ({ativa: 'coplast', empresas: [
 ]});
 
 const S = {cfg: null, rows: {}, view: 'ano', ano: null, mes: null, pending: null,
-  tab: {from: '', to: '', tipo: 'todos', mode: 'cli', q: '', sort: {k: 'val', dir: -1}}};
+  tab: {from: '', to: '', tipo: 'todos', mode: 'cli', q: '', nf: '', sort: {k: 'val', dir: -1}}};
 
 /* ---------- formatação ---------- */
 const nf0 = new Intl.NumberFormat('pt-BR', {maximumFractionDigits: 0});
@@ -214,17 +214,19 @@ function viewMes(th) {
 
 /* ----- tabela ----- */
 function tabRows() {
-  const t = S.tab, q = norm(t.q);
+  const t = S.tab, q = norm(t.q), nfq = String(t.nf || '').trim();
   const rows = rowsOf().filter(r => (!t.from || r.d >= t.from) && (!t.to || r.d <= t.to) &&
-    (t.tipo === 'todos' || (t.tipo === 'ind' ? r.t === 'I' : r.t === 'S')) && (!q || norm(r.cli + ' ' + r.prod).includes(q)));
+    (t.tipo === 'todos' || (t.tipo === 'ind' ? r.t === 'I' : r.t === 'S')) && (!q || norm(r.cli + ' ' + r.prod).includes(q)) && (!nfq || String(r.nota).includes(nfq)));
   const g = {};
   rows.forEach(r => {
-    const k = t.mode === 'cli' ? r.cli : t.mode === 'prod' ? r.prod : r.cli + '\u0001' + r.prod;
-    const o = g[k] || (g[k] = {cli: r.cli, prod: r.prod, uf: r.uf, un: r.un, qtd: 0, val: 0, notas: new Set(), clis: new Set()});
-    o.qtd += r.qtd; o.val += r.val; o.notas.add(r.nota); o.clis.add(r.cli);
+    const k = t.mode === 'cli' ? r.cli : t.mode === 'prod' ? r.prod : t.mode === 'nf' ? r.nota + '\u0001' + r.cli : r.cli + '\u0001' + r.prod;
+    const o = g[k] || (g[k] = {cli: r.cli, prod: r.prod, uf: r.uf, un: r.un, nf: r.nota, d: r.d, itens: 0, qtd: 0, val: 0, notas: new Set(), clis: new Set()});
+    o.itens++; if (r.d < o.d) o.d = r.d; o.qtd += r.qtd; o.val += r.val; o.notas.add(r.nota); o.clis.add(r.cli);
   });
   const list = Object.values(g), tot = list.reduce((a, o) => a + o.val, 0);
-  const cols = t.mode === 'cli'
+  const cols = t.mode === 'nf'
+    ? [['d', 'Data'], ['nf', 'NF'], ['cli', 'Cliente'], ['uf', 'UF'], ['itens', 'Itens', 1], ['val', 'Valor (R$)', 1], ['pct', '%', 1]]
+    : t.mode === 'cli'
     ? [['cli', 'Cliente'], ['uf', 'UF'], ['notas', 'Notas', 1], ['val', 'Valor (R$)', 1], ['pct', '%', 1]]
     : t.mode === 'prod'
       ? [['prod', 'Produto'], ['un', 'Un.'], ['qtd', 'Qtde', 1], ['nc', 'Clientes', 1], ['val', 'Valor (R$)', 1], ['pct', '%', 1]]
@@ -234,7 +236,7 @@ function tabRows() {
   list.sort((a, b) => (typeof a[ok] === 'number' ? a[ok] - b[ok] : String(a[ok]).localeCompare(String(b[ok]), 'pt-BR')) * dir);
   return {list, cols, tot, n: rows.length};
 }
-const cell = (o, k) => k === 'val' ? nf2.format(o.val) : k === 'qtd' ? nf0.format(o.qtd) : k === 'pct' ? nf2.format(o.pct) + '%' : k === 'notas' || k === 'nc' ? o[k] : esc(o[k]);
+const cell = (o, k) => k === 'd' ? dBR(o.d) : k === 'itens' ? o.itens : k === 'val' ? nf2.format(o.val) : k === 'qtd' ? nf0.format(o.qtd) : k === 'pct' ? nf2.format(o.pct) + '%' : k === 'notas' || k === 'nc' ? o[k] : esc(o[k]);
 function renderTable() {
   const box = $('#tblwrap'); if (!box) return;
   const {list, cols, tot, n} = tabRows();
@@ -260,9 +262,9 @@ function viewTab() {
   const t = S.tab;
   if (!t.from) { const mx = rows.reduce((a, r) => r.d > a ? r.d : a, ''); t.to = mx; t.from = mx.slice(0, 8) + '01'; }
   const seg = (k, opts) => `<div class="seg">${opts.map(([v, l]) => `<button data-act="seg" data-k="${k}" data-v="${v}" aria-pressed="${t[k] === v}">${l}</button>`).join('')}</div>`;
-  const MD = {cli: 'Por cliente', cliprod: 'Cliente + produto', prod: 'Por produto'}, TP = {todos: 'Todos', ind: 'Indústria', srv: 'Serviços'};
+  const MD = {cli: 'Por cliente', cliprod: 'Cliente + produto', prod: 'Por produto', nf: 'Por NF'}, TP = {todos: 'Todos', ind: 'Indústria', srv: 'Serviços'};
   const fmtD = d => d.split('-').reverse().join('/');
-  const resumo = `${t.hoje ? 'Hoje' : fmtD(t.from) + ' a ' + fmtD(t.to)} · ${MD[t.mode]} · ${TP[t.tipo]}${t.q ? ' · “' + esc(t.q) + '”' : ''}`;
+  const resumo = `${t.hoje ? 'Hoje' : fmtD(t.from) + ' a ' + fmtD(t.to)} · ${MD[t.mode]} · ${TP[t.tipo]}${t.q ? ' · “' + esc(t.q) + '”' : ''}${t.nf ? ' · NF ' + esc(t.nf) : ''}`;
   return (t.hoje ? hojeCards() : '') + `<div class="fl">
     <button class="btn hoje ${t.hoje ? '' : 'sec'}" data-act="preset" data-p="hoje">Hoje</button>
     <button class="btn sec" data-act="fopen" aria-expanded="${!!t.fopen}">⚙ Filtros ${t.fopen ? '▴' : '▾'}</button>
@@ -271,17 +273,18 @@ function viewTab() {
   ${t.fopen ? `<div class="card fpanel"><div class="fl">
     <label>De <input type="date" data-chg="from" value="${t.from}"></label><label>Até <input type="date" data-chg="to" value="${t.to}"></label>
     <div class="seg"><button data-act="preset" data-p="mes">Mês</button><button data-act="preset" data-p="ano">Ano</button><button data-act="preset" data-p="tudo">Tudo</button></div>
-    <label>Buscar <input type="search" data-chg="q" placeholder="cliente ou produto" value="${esc(t.q)}"></label></div>
-  <div class="fl" style="margin:0">${seg('mode', [['cli', 'Por cliente'], ['cliprod', 'Cliente + produto'], ['prod', 'Por produto']])}
+    <label>Buscar <input type="search" data-chg="q" placeholder="cliente ou produto" value="${esc(t.q)}"></label>
+    <label>NF <input type="search" data-chg="nf" inputmode="numeric" placeholder="nº da nota" value="${esc(t.nf || '')}" style="width:120px"></label></div>
+  <div class="fl" style="margin:0">${seg('mode', [['cli', 'Por cliente'], ['cliprod', 'Cliente + produto'], ['prod', 'Por produto'], ['nf', 'Por NF']])}
     ${seg('tipo', [['todos', 'Todos'], ['ind', 'Indústria'], ['srv', 'Serviços']])}</div></div>` : ''}
   <div id="tblwrap"></div>`;
 }
 async function exportTable() {
   const {list, cols} = tabRows(); const t = S.tab;
-  const head = cols.map(c => c[1]), body = list.map(o => cols.map(c => c[0] === 'pct' ? +(o.pct / 100).toFixed(6) : c[0] === 'val' || c[0] === 'qtd' ? o[c[0]] : o[c[0]]));
+  const head = cols.map(c => c[1]), body = list.map(o => cols.map(c => c[0] === 'pct' ? +(o.pct / 100).toFixed(6) : c[0] === 'd' ? dBR(o.d) : o[c[0]]));
   const tot = list.reduce((a, o) => a + o.val, 0);
   const foot = cols.map((c, i) => i === 0 ? 'TOTAL' : c[0] === 'val' ? tot : c[0] === 'pct' ? 1 : '');
-  const name = `Faturamento_${emp().nome.replace(/[^\w\-]+/g, '_')}_${t.from}_a_${t.to}_${{cli: 'por_cliente', cliprod: 'cliente_produto', prod: 'por_produto'}[t.mode]}`;
+  const name = `Faturamento_${emp().nome.replace(/[^\w\-]+/g, '_')}_${t.from}_a_${t.to}_${{cli: 'por_cliente', cliprod: 'cliente_produto', prod: 'por_produto', nf: 'por_NF'}[t.mode]}`;
   try {
     await loadXLSX();
     const ws = XLSX.utils.aoa_to_sheet([head, ...body, foot]);
@@ -527,6 +530,7 @@ const chg = {
   from: el => { S.tab.from = el.value; S.tab.hoje = false; renderTable(); },
   to: el => { S.tab.to = el.value; S.tab.hoje = false; renderTable(); },
   q: el => { S.tab.q = el.value; renderTable(); },
+  nf: el => { S.tab.nf = el.value; renderTable(); },
   logo: el => {
     const f = el.files[0]; if (!f) return;
     const img = new Image(); img.onload = async () => {
@@ -563,13 +567,13 @@ const chg = {
 document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b && acts[b.dataset.act]) acts[b.dataset.act](b); });
 document.addEventListener('change', e => {
   const el = e.target;
-  if (el.dataset.chg && el.dataset.chg !== 'q') chg[el.dataset.chg](el);
+  if (el.dataset.chg && el.dataset.chg !== 'q' && el.dataset.chg !== 'nf') chg[el.dataset.chg](el);
   else if (el.dataset.gf) { (S.cfg.conector || (S.cfg.conector = {}))[el.dataset.gf] = el.value.trim(); saveCfg(); startAuto(); }
   else if (el.dataset.cf) { emp()[el.dataset.cf] = el.value; if (el.dataset.cf === 'regras') decorate(rowsOf(), emp()); saveCfg(); if (el.dataset.cf === 'regras' || el.dataset.cf === 'uf') toast('Salvo.'); applyTheme(); }
 });
 document.addEventListener('input', e => {
   const el = e.target;
-  if (el.dataset.chg === 'q') chg.q(el);
+  if (el.dataset.chg === 'q' || el.dataset.chg === 'nf') chg[el.dataset.chg](el);
   else if (el.dataset.cf === 'cor' || el.dataset.cf === 'nome') { emp()[el.dataset.cf] = el.value; applyTheme(); }
 });
 ['impemp', 'impmode'].forEach(id => document.addEventListener('change', e => { if (e.target.id === id) { const f = $('#impfile'); if (f && f.files[0]) chg.impfile(f); } }));
