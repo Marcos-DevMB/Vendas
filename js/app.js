@@ -262,6 +262,7 @@ function viewTab() {
   const resumo = `${t.hoje ? 'Hoje' : fmtD(t.from) + ' a ' + fmtD(t.to)} · ${['cli', 'prod', 'nf', 'cr'].filter(d => t.dims.includes(d)).map(d => MD[d]).join(' + ')} · ${TP[t.tipo]}${t.q ? ' · “' + esc(t.q) + '”' : ''}${t.nf ? ' · NF ' + esc(t.nf) : ''}`;
   return (t.hoje ? hojeCards() : '') + `<div class="fl">
     <button class="btn hoje ${t.hoje ? '' : 'sec'}" data-act="preset" data-p="hoje">Hoje</button>
+    ${cloud() ? '<button class="btn sec" data-act="pedir" title="Pede ao conector para buscar no Sankhya agora">⟳ Buscar no Sankhya</button>' : ''}
     <button class="btn sec" data-act="fopen" aria-expanded="${!!t.fopen}">⚙ Filtros ${t.fopen ? '▴' : '▾'}</button>
     ${t.fopen ? '' : `<span class="muted">${resumo}</span>`}
     <button class="btn" data-act="export" style="margin-left:auto">⬇ Exportar Excel</button></div>
@@ -319,7 +320,7 @@ function viewCfg() {
     return aparencia + `<div class="card sect"><h2>Conta e dados</h2>
       <p class="muted" style="margin-top:0">Conectado como <b>${esc(Nuvem.email())}</b>. Os dados vêm da base online e se atualizam sozinhos (o computador com o conector envia do Sankhya).</p>
       <p class="muted">${rowsOf().length ? `${nf0.format(rowsOf().length)} linhas de ${dBR(summarize(rowsOf()).from)} a ${dBR(summarize(rowsOf()).to)}` : 'Nenhum dado carregado para esta empresa.'}${fresh(e) ? ` · base verificada em ${fmtDT(fresh(e))}` : ''}</p>
-      <div class="row"><button class="btn" data-act="syncnow">Atualizar agora</button><button class="btn sec" data-act="logout">Sair</button></div></div>`;
+      <div class="row"><button class="btn" data-act="syncnow">Atualizar agora</button><button class="btn sec" data-act="pedir">⟳ Buscar no Sankhya</button><button class="btn sec" data-act="logout">Sair</button></div></div>`;
   }
   return aparencia + `
   <div class="card sect"><h2>Sankhya (atualização automática)</h2>
@@ -364,6 +365,31 @@ function render() {
 /* ---------- sincronização ---------- */
 const byDate = (x, y) => x.d < y.d ? -1 : x.d > y.d ? 1 : 0;
 // (A) base online: lê só os meses que mudaram
+let pedindo = false;
+async function pedirSankhya() {
+  if (pedindo) return;
+  if (!cloud() || !Nuvem.logado()) return toast('Esse botão precisa da base online (faça login).');
+  pedindo = true;
+  const btns = [...document.querySelectorAll('[data-act="pedir"]')], rot = btns.map(b => b.textContent);
+  const set = t => btns.forEach(b => { b.disabled = !!t; b.textContent = t || '⟳ Buscar no Sankhya'; });
+  try {
+    set('Pedido enviado…');
+    const st = await Nuvem.send('/rest/v1/pedidos', {quem: Nuvem.email()});
+    if (st !== 201 && st !== 409) throw new Error('A base online recusou o pedido (' + st + '). Rode o arquivo atualizar-agora.sql no Supabase.');
+    toast(st === 409 ? 'Já há uma atualização em andamento. Aguardando…' : 'Pedido enviado. O conector busca no Sankhya em instantes…', 6000);
+    set('Buscando no Sankhya…');
+    const fim = Date.now() + 5 * 60000;
+    while (Date.now() < fim) {
+      await new Promise(r => setTimeout(r, 5000));
+      const pend = await Nuvem.get('/rest/v1/pedidos?atendido=is.null&select=id');
+      if (!pend.length) { await syncAll(true); render(); return toast('Atualizado com o Sankhya.'); }
+    }
+    toast('O conector não respondeu. Veja se o computador do INICIAR.bat está ligado com a janela aberta.', 12000);
+  } catch (err) {
+    if (err.code === 'login') showLogin(err.message === 'login' ? '' : err.message);
+    else toast(err.message === 'Failed to fetch' ? 'Sem conexão com a internet.' : err.message, 10000);
+  } finally { pedindo = false; btns.forEach((b, i) => { b.disabled = false; b.textContent = rot[i]; }); }
+}
 async function syncCloud(e) {
   if (!e.rel) return false;
   const q = encodeURIComponent, R = '/rest/v1/base_mensal?';
@@ -493,6 +519,7 @@ const acts = {
     const rows = rowsOf(), mx = rows.reduce((a, r) => r.d > a ? r.d : a, ''), mn = rows.reduce((a, r) => r.d < a ? r.d : a, '9');
     const p = b.dataset.p; S.tab.to = mx; S.tab.from = p === 'mes' ? mx.slice(0, 8) + '01' : p === 'ano' ? mx.slice(0, 4) + '-01-01' : mn; render();
   },
+  pedir: pedirSankhya,
   liqtoggle: () => { S.tab.liq = !S.tab.liq; render(); },
   fopen: () => { S.tab.fopen = !S.tab.fopen; render(); },
   export: exportTable,

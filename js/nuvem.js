@@ -37,5 +37,11 @@ const Nuvem = (() => {
     if (!r.ok) throw new Error('A base online respondeu ' + r.status);
     return r.json();
   }
-  return {on, login, logout, get, email: () => (sess && sess.email) || '', logado: () => !!sess};
+  async function send(path, body) {
+    const go = async () => fetch(base() + path, {method: 'POST', headers: {apikey: C().supabaseKey, Authorization: 'Bearer ' + await token(), 'Content-Type': 'application/json', Prefer: 'return=minimal'}, body: JSON.stringify(body)});
+    let r = await go();
+    if (r.status === 401) { if (sess) sess.expires_at = 0; r = await go(); if (r.status === 401) { logout(); throw needLogin('Sessão expirada. Entre novamente.'); } }
+    return r.status;
+  }
+  return {on, login, logout, get, send, email: () => (sess && sess.email) || '', logado: () => !!sess};
 })();
